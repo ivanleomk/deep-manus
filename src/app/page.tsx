@@ -1,103 +1,297 @@
-import Image from "next/image";
+"use client";
 
-export default function Home() {
-  return (
-    <div className="font-sans grid grid-rows-[20px_1fr_20px] items-center justify-items-center min-h-screen p-8 pb-20 gap-16 sm:p-20">
-      <main className="flex flex-col gap-[32px] row-start-2 items-center sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={180}
-          height={38}
-          priority
+import {
+  Conversation,
+  ConversationContent,
+  ConversationScrollButton,
+} from "@/components/ai-elements/conversation";
+import {
+  PromptInput,
+  PromptInputActionAddAttachments,
+  PromptInputActionMenu,
+  PromptInputActionMenuContent,
+  PromptInputActionMenuTrigger,
+  PromptInputAttachment,
+  PromptInputAttachments,
+  PromptInputBody,
+  PromptInputButton,
+  type PromptInputMessage,
+  PromptInputModelSelect,
+  PromptInputModelSelectContent,
+  PromptInputModelSelectItem,
+  PromptInputModelSelectTrigger,
+  PromptInputModelSelectValue,
+  PromptInputSubmit,
+  PromptInputTextarea,
+  PromptInputFooter,
+  PromptInputTools,
+} from "@/components/ai-elements/prompt-input";
+import { useState } from "react";
+import { useChat } from "@ai-sdk/react";
+import { GlobeIcon, FileTextIcon } from "lucide-react";
+import {
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
+import { Loader } from "@/components/ai-elements/loader";
+import { Response } from "@/components/ai-elements/response";
+import { TextMessage } from "@/components/chat/message-renderer";
+import { SourcesRenderer } from "@/components/chat/sources-renderer";
+import { TaskRenderer } from "@/components/chat/task-renderer";
+import {
+  ChatMessage,
+  MessagePart,
+  SourceUrlPart,
+  TextPart,
+  ToolResultPart,
+} from "@/types/chat";
+import mockMessages from "../../mock.json";
+
+const models = [
+  {
+    name: "GPT 4o",
+    value: "openai/gpt-4o",
+  },
+];
+
+const ChatBotDemo = () => {
+  const [input, setInput] = useState("");
+  const [model, setModel] = useState<string>(models[0].value);
+  const [webSearch, setWebSearch] = useState(false);
+  const [useMockData, setUseMockData] = useState(false);
+  const [filePreview, setFilePreview] = useState<{
+    open: boolean;
+    content: string;
+    fileName: string;
+  }>({
+    open: false,
+    content: "",
+    fileName: "",
+  });
+  const { messages, sendMessage, status, regenerate } = useChat();
+
+  const displayMessages = useMockData
+    ? (mockMessages as ChatMessage[])
+    : (messages as any[]).map((msg) => ({
+        id: msg.id,
+        role: msg.role,
+        parts:
+          msg.parts ||
+          (msg.content ? [{ type: "text", text: msg.content }] : []),
+      }));
+
+  const handleFilePreview = async (fileUrl: string, fileName: string) => {
+    try {
+      const response = await fetch(fileUrl);
+      const content = await response.text();
+      setFilePreview({ open: true, content, fileName });
+    } catch (error) {
+      console.error("Error fetching file:", error);
+      setFilePreview({
+        open: true,
+        content: "Error loading file content",
+        fileName,
+      });
+    }
+  };
+
+  const handleSubmit = (message: PromptInputMessage) => {
+    const hasText = Boolean(message.text);
+    const hasAttachments = Boolean(message.files?.length);
+
+    if (!(hasText || hasAttachments)) {
+      return;
+    }
+
+    setUseMockData(false);
+    sendMessage(
+      {
+        text: message.text || "Sent with attachments",
+        files: message.files,
+      },
+      {
+        body: {
+          model: model,
+          webSearch: webSearch,
+        },
+      }
+    );
+    setInput("");
+  };
+
+  const isToolResult = (part: MessagePart): part is ToolResultPart => {
+    return (
+      part.type.startsWith("tool-") &&
+      part.type !== "dynamic-tool" &&
+      "state" in part &&
+      "input" in part
+    );
+  };
+
+  const getSourceParts = (parts: MessagePart[]): SourceUrlPart[] => {
+    return parts.filter(
+      (part): part is SourceUrlPart => part.type === "source-url"
+    );
+  };
+
+  const renderMessagePart = (
+    message: ChatMessage,
+    part: MessagePart,
+    index: number
+  ) => {
+    if (part.type === "text") {
+      const textPart = part as TextPart;
+      const isLastMessage = index === displayMessages.length - 1;
+      return (
+        <TextMessage
+          key={`${message.id}-${index}`}
+          part={textPart}
+          role={message.role}
+          isLastMessage={isLastMessage}
+          onRegenerate={regenerate}
         />
-        <ol className="font-mono list-inside list-decimal text-sm/6 text-center sm:text-left">
-          <li className="mb-2 tracking-[-.01em]">
-            Get started by editing{" "}
-            <code className="bg-black/[.05] dark:bg-white/[.06] font-mono font-semibold px-1 py-0.5 rounded">
-              src/app/page.tsx
-            </code>
-            .
-          </li>
-          <li className="tracking-[-.01em]">
-            Save and see your changes instantly.
-          </li>
-        </ol>
+      );
+    }
 
-        <div className="flex gap-4 items-center flex-col sm:flex-row">
-          <a
-            className="rounded-full border border-solid border-transparent transition-colors flex items-center justify-center bg-foreground text-background gap-2 hover:bg-[#383838] dark:hover:bg-[#ccc] font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 sm:w-auto"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={20}
-              height={20}
+    if (isToolResult(part)) {
+      const queries =
+        part.state === "output-available" && part.output?.queries
+          ? part.output.queries
+          : [];
+
+      return (
+        <div key={`${message.id}-${index}`} className="space-y-8">
+          {queries.map((query, queryIdx) => (
+            <TaskRenderer
+              key={queryIdx}
+              query={query}
+              index={queryIdx}
+              onFilePreview={handleFilePreview}
             />
-            Deploy now
-          </a>
-          <a
-            className="rounded-full border border-solid border-black/[.08] dark:border-white/[.145] transition-colors flex items-center justify-center hover:bg-[#f2f2f2] dark:hover:bg-[#1a1a1a] hover:border-transparent font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 w-full sm:w-auto md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Read our docs
-          </a>
+          ))}
         </div>
-      </main>
-      <footer className="row-start-3 flex gap-[24px] flex-wrap items-center justify-center">
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
+      );
+    }
+
+    return null;
+  };
+
+  return (
+    <div className="max-w-6xl mx-auto p-6 relative size-full h-screen">
+      <div className="flex flex-col h-full">
+        <Conversation className="h-full">
+          <ConversationContent>
+            {displayMessages.map((message) => {
+              const sources = getSourceParts(message.parts);
+
+              return (
+                <div key={message.id} className="space-y-8 mb-8">
+                  {message.role === "assistant" && sources.length > 0 && (
+                    <SourcesRenderer sources={sources} messageId={message.id} />
+                  )}
+                  {message.parts.map((part: MessagePart, i: number) =>
+                    renderMessagePart(message, part, i)
+                  )}
+                </div>
+              );
+            })}
+            {status === "submitted" && <Loader />}
+          </ConversationContent>
+          <ConversationScrollButton />
+        </Conversation>
+
+        <Sheet
+          open={filePreview.open}
+          onOpenChange={(open) => setFilePreview({ ...filePreview, open })}
         >
-          <Image
-            aria-hidden
-            src="/file.svg"
-            alt="File icon"
-            width={16}
-            height={16}
-          />
-          Learn
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
+          <SheetContent
+            side="right"
+            className="w-[800px] sm:w-[1000px] sm:max-w-[80vw] flex flex-col p-0"
+          >
+            <SheetHeader className="px-6 py-5 border-b bg-muted/30 flex-shrink-0">
+              <div className="flex items-center gap-3">
+                <div className="p-2 bg-blue-50 rounded-md">
+                  <FileTextIcon className="h-5 w-5 text-blue-600" />
+                </div>
+                <div className="flex-1">
+                  <SheetTitle className="text-lg font-semibold">
+                    {filePreview.fileName}
+                  </SheetTitle>
+                  <p className="text-sm text-muted-foreground mt-1">
+                    Markdown File
+                  </p>
+                </div>
+              </div>
+            </SheetHeader>
+            <div className="flex-1 overflow-y-auto">
+              <div className="px-6 py-6">
+                <div className="prose prose-sm max-w-none dark:prose-invert">
+                  <Response>{filePreview.content}</Response>
+                </div>
+              </div>
+            </div>
+          </SheetContent>
+        </Sheet>
+
+        <PromptInput
+          onSubmit={handleSubmit}
+          className="mt-4"
+          globalDrop
+          multiple
         >
-          <Image
-            aria-hidden
-            src="/window.svg"
-            alt="Window icon"
-            width={16}
-            height={16}
-          />
-          Examples
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/globe.svg"
-            alt="Globe icon"
-            width={16}
-            height={16}
-          />
-          Go to nextjs.org →
-        </a>
-      </footer>
+          <PromptInputBody>
+            <PromptInputAttachments>
+              {(attachment) => <PromptInputAttachment data={attachment} />}
+            </PromptInputAttachments>
+            <PromptInputTextarea
+              onChange={(e) => setInput(e.target.value)}
+              value={input}
+            />
+          </PromptInputBody>
+          <PromptInputFooter>
+            <PromptInputTools>
+              <PromptInputActionMenu>
+                <PromptInputActionMenuTrigger />
+                <PromptInputActionMenuContent>
+                  <PromptInputActionAddAttachments />
+                </PromptInputActionMenuContent>
+              </PromptInputActionMenu>
+              <PromptInputButton
+                variant={webSearch ? "default" : "ghost"}
+                onClick={() => setWebSearch(!webSearch)}
+              >
+                <GlobeIcon size={16} />
+                <span>Search</span>
+              </PromptInputButton>
+              <PromptInputModelSelect
+                onValueChange={(value) => {
+                  setModel(value);
+                }}
+                value={model}
+              >
+                <PromptInputModelSelectTrigger>
+                  <PromptInputModelSelectValue />
+                </PromptInputModelSelectTrigger>
+                <PromptInputModelSelectContent>
+                  {models.map((model) => (
+                    <PromptInputModelSelectItem
+                      key={model.value}
+                      value={model.value}
+                    >
+                      {model.name}
+                    </PromptInputModelSelectItem>
+                  ))}
+                </PromptInputModelSelectContent>
+              </PromptInputModelSelect>
+            </PromptInputTools>
+            <PromptInputSubmit disabled={!input && !status} status={status} />
+          </PromptInputFooter>
+        </PromptInput>
+      </div>
     </div>
   );
-}
+};
+
+export default ChatBotDemo;
